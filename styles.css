@@ -1,0 +1,125 @@
+/* DESIGN: colours, spacing and layout. Phone first, larger screens below. */
+body { font-family: sans-serif; max-width: 480px; margin: auto; padding: 16px; background: #f6f7f5; color: #17211a; }
+input, select, button { width: 100%; box-sizing: border-box; padding: 12px; margin: 4px 0; font-size: 16px; border: 1px solid #c8cfc9; border-radius: 8px; background: white; color: #17211a; }
+input[readonly] { background: #e9ece9; }
+form button { background: #14532d; color: white; border-color: #14532d; font-weight: bold; }
+button:disabled { opacity: .5; }
+[hidden] { display: none !important; }
+header { display: flex; align-items: center; gap: 12px; }
+header h1 { flex: 1; font-size: 22px; }
+#burger { width: auto; font-size: 24px; padding: 6px 14px; }
+nav button { text-align: left; }
+nav button[aria-current] { background: #14532d; color: white; }
+.cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin: 12px 0; }
+.cards div { background: white; border: 1px solid #ccc; border-radius: 8px; padding: 8px; font-size: 13px; }
+.cards b { display: block; font-size: 15px; margin-top: 4px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 8px 3px; border-bottom: 1px solid #ddd; text-align: left; vertical-align: top; }
+th:last-child, td:last-child { text-align: right; }
+tfoot td { font-weight: bold; border-top: 2px solid #333; }
+small { display: block; color: #555; }
+details { background: white; border: 1px solid #dde2de; border-radius: 10px; padding: 12px; margin: 10px 0; }
+summary { cursor: pointer; font-weight: bold; }
+.status { float: right; font-size: 13px; color: #9a3412; }
+.status.clear { color: #166534; }
+a { display: block; margin-top: 10px; color: #14532d; font-weight: bold; }
+#phoneHint { display: block; color: #b91c1c; font-size: 14px; }
+#toast { position: fixed; top: 12px; left: 16px; right: 16px; max-width: 448px; margin: auto; padding: 14px; border-radius: 10px; color: white; font-weight: bold; text-align: center; background: #166534; z-index: 10; }
+#toast.bad { background: #b91c1c; }
+
+/* ---------- Tables ---------- */
+.scroll { overflow-x: auto; }
+
+/* ---------- Tablet ---------- */
+@media (min-width: 600px) {
+  body { max-width: 760px; padding: 24px; }
+  .cards { grid-template-columns: repeat(3, 1fr); }
+  table { font-size: 15px; }
+}
+
+/* ---------- Laptop and desktop: side menu ---------- */
+@media (min-width: 900px) {
+  body { max-width: 1100px; }
+  #app { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: 32px; align-items: start; }
+  #app header { grid-column: 1 / -1; }
+  #burger { display: none; }
+  #menu, #menu[hidden] { display: block !important; grid-column: 1; grid-row: 2; }
+  #app section { grid-column: 2; grid-row: 2; }
+  section h2 { margin-top: 4px; }
+  section form, section > input, section > select { max-width: 520px; }
+  section > select, section > input { display: block; }
+}
+
+#login, #newpw, #signup { max-width: 420px; margin: 40px auto; }
+#forgot, #backToLogin { background: none; border: 0; color: #14532d; font-weight: normal; text-decoration: underline; }
+
+/* Cancelling a sale */
+.panel, #cancelForm { background: white; border: 2px solid #b91c1c; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+.panel { border-color: #14532d; }
+.panel button[type="button"], #cancelForm button[type="button"] { background: white; color: #17211a; border-color: #c8cfc9; }
+button.small { display: block; width: auto; padding: 6px 10px; font-size: 13px; color: #b91c1c; }
+#cancelledList { color: #555; }
+
+/* Eye icon inside password boxes */
+.pw { position: relative; }
+.pw input { padding-right: 52px; }
+.pw button, form .pw button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: auto; margin: 0; padding: 8px 10px; background: none; border: 0; color: #555; line-height: 0; }
+.slash { display: none; }
+[aria-pressed="true"] .slash { display: inline; }
+
+.panel strong, .panel label { display: block; margin-top: 4px; }
+
+/* No internet */
+#planNote, #offlineNote { background: #fef3c7; border: 1px solid #9a3412; border-radius: 8px; padding: 10px; }
+@media (min-width: 900px) { #planNote, #offlineNote { grid-column: 1 / -1; } }
+
+/* Printing a report: only the report itself */
+@media print {
+  body { max-width: none; padding: 0; background: white; }
+  #app { display: block !important; }
+  header, #menu, #menu[hidden], #toast, #planNote, #offlineNote, #reportFilters, #reportButtons { display: none !important; }
+}
+
+/* Footer */
+footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #c8cfc9; text-align: center; font-size: 13px; color: #555; }
+footer p { margin: 4px 0; }
+footer a { display: inline; }
+
+/* Long names and emails wrap on small screens */
+p, summary, td, small, h1, h3 { overflow-wrap: anywhere; }
+details { min-width: 0; }
+
+/* Laptop and desktop: notices sit above the menu and page */
+@media (min-width: 900px) {
+  #app #planNote { grid-row: 2; }
+  #app #offlineNote { grid-row: 3; }
+  #app #menu, #app section { grid-row: 4; }
+}
+
+/* WhatsApp links look like buttons */
+a[href^="https://wa.me/"] { display: block; box-sizing: border-box; padding: 12px 16px; margin: 10px 0 4px; border-radius: 8px; background: #0b6e4f; color: white; text-align: center; text-decoration: none; }
+td a[href^="https://wa.me/"], details p a[href^="https://wa.me/"] { display: inline-block; padding: 8px 12px; margin: 6px 0 0; font-size: 13px; }
+@media (min-width: 900px) { section > a[href^="https://wa.me/"] { max-width: 520px; } }
+
+/* Options that show only when tapped */
+button.more { display: inline-block; width: auto; margin: 4px 0 0; padding: 2px 12px; font-size: 20px; line-height: 1.2; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.actions button.small, .actions a[href^="https://wa.me/"] { margin: 0; }
+button.small.plain { color: #17211a; }
+
+/* Cancellation requests */
+.notice { background: #fef3c7; border: 1px solid #9a3412; border-radius: 8px; padding: 10px; color: #17211a; text-align: left; }
+.request { background: white; border: 2px solid #9a3412; border-radius: 10px; padding: 12px; margin: 8px 0; }
+.request button.small { display: inline-block; margin-right: 8px; }
+#showSignup { margin-top: 12px; }
+
+/* Keep amounts on one line, with the options button neatly under them */
+td:last-child { overflow-wrap: normal; white-space: nowrap; }
+#owing td:last-child { white-space: normal; }
+button.more { display: block; }
+td:last-child button.more { margin-left: auto; }
+
+/* Akontaa logo and backup button */
+.logo { display: block; width: 240px; max-width: 100%; height: auto; margin: 0 auto 8px; }
+#login h1 { margin-bottom: 20px; }
+#backup { background: #14532d; color: white; border-color: #14532d; font-weight: bold; max-width: 520px; }

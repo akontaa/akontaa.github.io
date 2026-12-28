@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://kqskmtaefogqogwljffb.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Akontaa</title>
+<meta name="apple-mobile-web-app-title" content="Akontaa">
+<link rel="icon" href="icon.png?v=23">
+<link rel="apple-touch-icon" href="icon.png?v=23">
+<link rel="stylesheet" href="styles.css?v=23">
+</head>
+<body>
+<div id="toast" role="status" hidden></div>
+
+<form id="login">
+  <h1><img class="logo" src="logo.png?v=23" alt="Akontaa by Havilah"></h1>
+  <input id="email" type="email" placeholder="Email" autocomplete="username" required>
+  <div class="pw"><input id="password" type="password" placeholder="Password" autocomplete="current-password" required><button type="button" id="showPw" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20L20 4"/></svg></button></div>
+  <button>Log in</button>
+  <button type="button" id="forgot">Forgot password?</button>
+  <button type="button" id="showSignup">Create business account</button>
+</form>
+
+<form id="signup" hidden>
+  <img class="logo" src="logo.png?v=23" alt="Akontaa by Havilah">
+  <h1>Create business account</h1>
+  <p>14 days free.</p>
+  <input id="signupCode" placeholder="Invite code" maxlength="8" autocapitalize="characters" autocomplete="off" required>
+  <input id="signupBusiness" placeholder="Business name" maxlength="80" required>
+  <input id="signupName" placeholder="Your name" maxlength="80" autocomplete="name" required>
+  <input id="signupEmail" type="email" placeholder="Email" autocomplete="username" required>
+  <div class="pw"><input id="signupPassword" type="password" placeholder="Password (8 or more)" minlength="8" autocomplete="new-password" required><button type="button" id="showSignupPw" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20L20 4"/></svg></button></div>
+  <button>Create account</button>
+  <button type="button" id="backToLogin">I already have an account</button>
+</form>
+
+<form id="newpw" hidden>
+  <img class="logo" src="logo.png?v=23" alt="Akontaa by Havilah">
+  <h1>New password</h1>
+  <input id="pw1" type="password" placeholder="New password (8 or more characters)" autocomplete="new-password" minlength="8" required>
+  <div class="pw"><input id="pw2" type="password" placeholder="Type it again" autocomplete="new-password" minlength="8" required><button type="button" id="showNewPw" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20L20 4"/></svg></button></div>
+  <button>Save new password</button>
+</form>
+
+<main id="app" hidden>
+  <header>
+    <button type="button" id="burger" aria-label="Menu" aria-expanded="false">&#9776;</button>
+    <h1 id="shopName">Akontaa</h1>
+    <small id="who"></small>
+  </header>
+  <nav id="menu" hidden>
+    <button type="button" data-page="homePage" aria-current="page">Home</button>
+    <button type="button" data-page="salePage">New sale</button>
+    <button type="button" data-page="stockPage">Stock</button>
+    <button type="button" data-page="debtPage">Debts</button>
+    <button type="button" data-page="repayPage">Repayments</button>
+    <button type="button" data-page="recordPage">Sales records</button>
+    <button type="button" data-page="closingPage">Daily closing</button>
+    <button type="button" id="reportTab" data-page="reportPage" hidden>Reports</button>
+    <button type="button" id="settingsTab" data-page="settingsPage">Settings</button>
+    <button type="button" id="platformTab" data-page="platformPage" hidden>Businesses</button>
+    <button type="button" id="logout">Log out</button>
+  </nav>
+
+  <p id="planNote" hidden></p>
+  <p id="offlineNote" hidden>No internet. You can record sales. They are kept on this phone until the network returns.</p>
+
+  <section id="homePage">
+    <h2>Today</h2>
+    <button type="button" id="approvalNote" class="notice" hidden></button>
+    <div class="cards">
+      <div>Total sales<b id="homeSales"></b></div>
+      <div>Money received<b id="homeReceived"></b></div>
+      <div>Cash received<b id="homeCash"></b></div>
+      <div>MoMo received<b id="homeMomo"></b></div>
+      <div>Credit given<b id="homeCredit"></b></div>
+      <div>All debts owed<b id="homeOwed"></b></div>
+      <div id="homeProfitCard" hidden>Profit<b id="homeProfit"></b></div>
+    </div>
+    <small id="homeProfitNote"></small>
+  </section>
+
+  <section id="salePage" hidden>
+    <h2>New sale</h2>
+    <form id="saleForm">
+      <select id="item" required></select>
+      <input id="qty" type="number" min="1" step="1" placeholder="Quantity" required>
+      <input id="price" readonly placeholder="Price of one (GH¢)">
+      <p><strong id="preview">Total: GH¢0.00</strong></p>
+      <select id="method"><option>Cash</option><option>MoMo</option><option>Credit</option></select>
+      <div id="creditFields" hidden>
+        <input id="customer" placeholder="Customer name" autocomplete="off">
+        <input id="phone" type="tel" placeholder="Phone, e.g. 0241234567">
+        <span id="phoneHint"></span>
+      </div>
+      <button>Save sale</button>
+    </form>
+    <a id="receiptLink" target="_blank" rel="noopener" hidden>Send receipt on WhatsApp</a>
+    <div id="waitingBox" hidden>
+      <h3>Waiting to be sent</h3>
+      <div class="scroll"><table><tbody id="waitingList"></tbody></table></div>
+      <button type="button" id="sendNow">Send now</button>
+    </div>
+  </section>
+
+  <section id="stockPage" hidden>
+    <h2>Stock</h2>
+    <form id="stockForm">
+      <input id="stockName" placeholder="Item name" list="itemNames" autocomplete="off" required>
+      <datalist id="itemNames"></datalist>
+      <input id="stockPrice" type="number" min="0.01" step="0.01" placeholder="Selling price of one (GH¢)" required>
+      <input id="stockCost" type="number" min="0.01" step="0.01" placeholder="Cost price of one (GH¢), optional">
+      <input id="stockQty" type="number" min="1" step="1" placeholder="Quantity received" required>
+      <input id="stockLow" type="number" min="0" step="1" placeholder="Warn me when left (e.g. 5)" required>
+      <button>Save item</button>
+    </form>
+    <form id="editForm" class="panel" hidden>
+      <strong>Edit item</strong>
+      <label for="editName">Name</label>
+      <input id="editName" autocomplete="off" required>
+      <label for="editPrice">Selling price (GH¢)</label>
+      <input id="editPrice" type="number" min="0.01" step="0.01" required>
+      <label for="editCost">Cost price (GH¢)</label>
+      <input id="editCost" type="number" min="0.01" step="0.01" placeholder="Not set">
+      <label for="editLow">Warn me when left</label>
+      <input id="editLow" type="number" min="0" step="1" required>
+      <button>Save changes</button>
+      <button type="button" id="closeEdit">Close</button>
+    </form>
+    <div class="scroll"><table>
+      <thead><tr><th>Item</th><th>Received</th><th>Left</th><th>Price</th><th>Value (GH¢)</th></tr></thead>
+      <tbody id="stockList"></tbody>
+      <tfoot><tr><td colspan="4">Value of stock left</td><td id="stockValue"></td></tr></tfoot>
+    </table></div>
+    <h3>Stock added</h3>
+    <div class="scroll"><table>
+      <thead><tr><th>Date</th><th>Item</th><th>Added</th><th>Price (GH¢)</th></tr></thead>
+      <tbody id="addedList"></tbody>
+    </table></div>
+    <h3>Restock list</h3>
+    <div class="scroll"><table><tbody id="restockList"></tbody></table></div>
+    <a id="restockShare" target="_blank" rel="noopener" hidden>Share restock list on WhatsApp</a>
+  </section>
+
+  <section id="debtPage" hidden>
+    <h2>Debts</h2>
+    <form id="payForm">
+      <select id="debtor" required></select>
+      <input id="paid" type="number" min="0.01" step="0.01" placeholder="Amount paid (GH¢)" required>
+      <select id="paidBy"><option>Cash</option><option>MoMo</option></select>
+      <button>Save repayment</button>
+    </form>
+    <div class="scroll"><table><tbody id="owing"></tbody></table></div>
+  </section>
+
+  <section id="repayPage" hidden>
+    <h2>Repayments</h2>
+    <input id="search" type="search" placeholder="Search name or phone">
+    <select id="repayPeriod" aria-label="Period">
+      <option value="all">All time</option><option value="1">Today</option><option value="month">This month</option>
+    </select>
+    <div class="cards">
+      <div>Cash received<b id="repayCash"></b></div>
+      <div>MoMo received<b id="repayMomo"></b></div>
+    </div>
+    <div id="customers"></div>
+  </section>
+
+  <section id="recordPage" hidden>
+    <h2>Sales records</h2>
+    <div id="requestBox" hidden>
+      <h3>Waiting for your approval</h3>
+      <div id="requestList"></div>
+    </div>
+    <form id="cancelForm" hidden>
+      <strong id="cancelWhat"></strong>
+      <input id="reason" placeholder="Why is it being cancelled?" minlength="3" maxlength="200" required>
+      <button id="cancelSubmit">Cancel this sale</button>
+      <button type="button" id="keepSale">Keep the sale</button>
+    </form>
+    <select id="period" aria-label="Period">
+      <option value="1">Today</option><option value="3">Last 3 days</option><option value="7">Last 7 days</option>
+      <option value="15">Last 15 days</option><option value="month">This month</option>
+      <option value="pick">Choose a month</option><option value="range">Choose dates</option><option value="all">All time</option>
+    </select>
+    <select id="month" aria-label="Month to view" hidden></select>
+    <div id="recordRange" hidden>
+      <label for="recordFrom">From</label><input id="recordFrom" type="date">
+      <label for="recordTo">To</label><input id="recordTo" type="date">
+    </div>
+    <select id="view" aria-label="Payment type">
+      <option value="All">All payments</option><option>Cash</option><option>MoMo</option><option>Credit</option>
+    </select>
+    <div class="cards">
+      <div>Total sales<b id="allSales"></b></div>
+      <div>Money received<b id="received"></b></div>
+      <div>Cash sales<b id="cashTotal"></b></div>
+      <div>MoMo sales<b id="momoTotal"></b></div>
+      <div>Credit given<b id="creditTotal"></b></div>
+      <div>Debts repaid<b id="repaid"></b></div>
+      <div id="profitCard" hidden>Profit<b id="profit"></b></div>
+    </div>
+    <small id="profitNote"></small>
+    <div class="scroll"><table>
+      <thead><tr><th>Date</th><th>Item</th><th>Qty</th><th>Amount (GH¢)</th></tr></thead>
+      <tbody id="list"></tbody>
+      <tfoot><tr><td colspan="3">Total shown</td><td id="footTotal"></td></tr></tfoot>
+    </table></div>
+    <h3>Cancelled sales</h3>
+    <div class="scroll"><table><tbody id="cancelledList"></tbody></table></div>
+  </section>
+
+  <section id="closingPage" hidden>
+    <h2>Daily closing</h2>
+    <div class="cards">
+      <div>Cash expected today<b id="expectedCash"></b></div>
+      <div>MoMo expected today<b id="expectedMomo"></b></div>
+    </div>
+    <form id="closeForm">
+      <p id="closeWaiting" class="notice" hidden></p>
+      <p>Count today's takings. Leave out any change money you started with.</p>
+      <input id="countCash" type="number" min="0" step="0.01" placeholder="Cash counted (GH¢)" required>
+      <input id="countMomo" type="number" min="0" step="0.01" placeholder="MoMo counted (GH¢)" required>
+      <input id="closeNote" maxlength="200" placeholder="Note, e.g. paid for transport">
+      <button>Close the day</button>
+    </form>
+    <h3>Past closings</h3>
+    <div id="closings"></div>
+  </section>
+
+  <section id="reportPage" hidden>
+    <h2>Reports</h2>
+    <div id="reportFilters">
+      <select id="reportPeriod" aria-label="Period">
+        <option value="month">This month</option><option value="last">Last month</option>
+        <option value="pick">Choose a month</option><option value="1">Today</option><option value="7">Last 7 days</option>
+        <option value="range">Choose dates</option><option value="year">This year</option><option value="all">All time</option>
+      </select>
+      <select id="reportMonth" aria-label="Month" hidden></select>
+      <div id="reportRange" hidden>
+        <label for="reportFrom">From</label><input id="reportFrom" type="date">
+        <label for="reportTo">To</label><input id="reportTo" type="date">
+      </div>
+      <select id="reportStaff" aria-label="Staff"></select>
+      <select id="reportItem" aria-label="Item"></select>
+      <select id="reportMethod" aria-label="Payment type">
+        <option value="">All payments</option><option>Cash</option><option>MoMo</option><option>Credit</option>
+      </select>
+    </div>
+    <p><strong id="reportTitle"></strong></p>
+    <div class="cards">
+      <div>Total sales<b id="reportTotal"></b></div>
+      <div>Number of sales<b id="reportCount"></b></div>
+      <div>Quantity sold<b id="reportQty"></b></div>
+      <div>Cash sales<b id="reportCash"></b></div>
+      <div>MoMo sales<b id="reportMomo"></b></div>
+      <div>Credit given<b id="reportCredit"></b></div>
+      <div id="reportRepaidCard">Debts collected<b id="reportRepaid"></b></div>
+      <div id="reportProfitCard">Profit<b id="reportProfit"></b></div>
+    </div>
+    <small id="reportProfitNote"></small>
+    <h3>By item</h3>
+    <div class="scroll"><table>
+      <thead><tr><th>Item</th><th>Qty</th><th>Amount (GH¢)</th></tr></thead>
+      <tbody id="reportByItem"></tbody>
+    </table></div>
+    <div id="reportStaffBox">
+      <h3>By staff</h3>
+      <div class="scroll"><table>
+        <thead><tr><th>Name</th><th>Sales</th><th>Amount (GH¢)</th></tr></thead>
+        <tbody id="reportByStaff"></tbody>
+      </table></div>
+    </div>
+    <h3>Every sale</h3>
+    <div class="scroll"><table>
+      <thead><tr><th>Date</th><th>Item</th><th>Qty</th><th>Amount (GH¢)</th></tr></thead>
+      <tbody id="reportList"></tbody>
+    </table></div>
+    <h3>Cancelled sales</h3>
+    <p id="reportCancelledTotal"></p>
+    <div class="scroll"><table><tbody id="reportCancelled"></tbody></table></div>
+    <div id="reportButtons">
+      <button type="button" id="reportPrint">Print or save as PDF</button>
+      <button type="button" id="reportCsv">Download for Excel</button>
+      <a id="reportShare" target="_blank" rel="noopener">Share summary on WhatsApp</a>
+    </div>
+  </section>
+
+  <section id="platformPage" hidden>
+    <h2>Businesses</h2>
+    <form id="codeForm">
+      <button>Create invite code</button>
+    </form>
+    <div id="codes"></div>
+    <div id="businesses"></div>
+  </section>
+
+  <section id="settingsPage" hidden>
+    <h2>Settings</h2>
+    <form id="settingsForm">
+      <label for="showSeller">Show who made each sale</label>
+      <select id="showSeller"><option value="no">No</option><option value="yes">Yes</option></select>
+      <button>Save settings</button>
+    </form>
+    <h3>Backup</h3>
+    <p>Download your records as one file that opens in Excel or Numbers. Do this every week and keep the file safe, because it contains customer phone numbers.</p>
+    <button type="button" id="backup">Download backup</button>
+    <small id="lastBackup"></small>
+    <h3>Staff logins</h3>
+    <form id="staffForm">
+      <input id="staffName" placeholder="Staff name" maxlength="80" autocomplete="off" required>
+      <input id="staffEmail" type="email" placeholder="Staff email" autocomplete="off" required>
+      <div class="pw"><input id="staffPassword" type="password" placeholder="Temporary password (8 or more)" minlength="8" autocomplete="new-password" required><button type="button" id="showStaffPw" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20L20 4"/></svg></button></div>
+      <button>Add staff</button>
+    </form>
+    <div class="scroll"><table><tbody id="staffList"></tbody></table></div>
+  </section>
+</main>
+
+<footer>
+  <p>Powered by <strong>Havilah Tech Solutions</strong></p>
+  <p>Support: <a href="tel:+233500652259">0500 652 259</a></p>
+  <p>&copy; <span id="year">2026</span> Havilah Tech Solutions. All rights reserved.</p>
+</footer>
+
+<!-- Order matters: settings, then database, then screens -->
+<script src="config.js?v=23"></script>
+<script src="db.js?v=23"></script>
+<script src="app.js?v=23"></script>
+</body>
+</html>
