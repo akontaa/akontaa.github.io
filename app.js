@@ -3,12 +3,13 @@ const el = id => document.getElementById(id);
 let items = [], sales = [], cancelled = [], payments = [], role = "staff", cancelId = null;
 let team = [], showSeller = false, additions = [];
 let itemCosts = [], saleCosts = [], closings = [], editId = null, lastSaleId = null;
+let businessPhone = "";
 let platform = null, codes = [], requests = [];
 const opened = new Set(); // rows whose options are showing
 let offline = false, syncing = Promise.resolve({});
 
 async function load() {
-  const [shops, members] = await Promise.all([api("shops?select=id,name,show_seller,paid_until"), api("members?select=user_id,role,name,email,active")]);
+  const [shops, members] = await Promise.all([api("shops?select=id,name,phone,show_seller,paid_until"), api("members?select=user_id,role,name,email,active")]);
   if (!shops.length) {
     localStorage.removeItem("offline");
     el("app").hidden = true;
@@ -45,6 +46,11 @@ async function load() {
   el("reportTab").hidden = role !== "owner";
   showPlan(shops[0].paid_until);
   el("showSeller").value = showSeller ? "yes" : "no";
+  businessPhone = shops[0].phone || "";
+  if (!el("businessForm").contains(document.activeElement)) { // do not overwrite what is being typed
+    el("businessName").value = shops[0].name;
+    el("businessPhone").value = businessPhone;
+  }
   el("login").hidden = true;
   el("app").hidden = false;
   // a small copy, so that selling still works without internet
@@ -176,15 +182,19 @@ function whatsApp(link, phone, message) {
   link.target = "_blank";
   link.rel = "noopener";
 }
+// How messages to customers name the business
+const businessSign = () => el("shopName").textContent + (businessPhone ? `, Tel: ${businessPhone}` : "");
 function receipt(link, s) {
   whatsApp(link, s.customer_phone, [
     el("shopName").textContent,
+    ...(businessPhone ? [`Tel: ${businessPhone}`] : []),
     `Receipt No. ${s.id}`,
     `${niceDate(s.created_at)}, ${s.created_at.slice(11, 16)}`,
     `${s.qty} x ${s.item_name} at ${money(Number(s.price))}`,
     `Total: ${money(s.amount)}`,
     s.method === "Credit" ? "Bought on credit" : `Paid by ${s.method}`,
-    "Thank you."
+    "Thank you.",
+    "Powered by Akontaa"
   ].join("\n"));
 }
 function options(select, list, blank) {
@@ -446,7 +456,8 @@ function showPlatform() {
     const head = make("summary", b.name, card);
     const days = b.paid_until ? daysLeft(b.paid_until) : null;
     make("span", days === null ? "No end date" : days > 0 ? `${days} days left` : "Ended", head).className = days === null || days > 7 ? "status clear" : "status";
-    make("p", b.admin_email || "", card);
+    make("p", [b.phone, b.admin_email].filter(Boolean).join(" | "), card);
+    if (b.phone) whatsApp(make("a", "Message on WhatsApp", card), b.phone, `Hello ${b.name}, this is Havilah Tech Solutions about your Akontaa account.`);
     if (!b.paid_until) return;
     make("p", "Paid or trial until " + niceDate(b.paid_until), card);
     const field = (tag, label, parent) => {
@@ -580,7 +591,7 @@ function showDebts() {
   owing.forEach(a => {
     row(el("owing"), [a.name, money(a.left)], a.phone, 0);
     whatsApp(make("a", "Send reminder", el("owing").lastChild.children[0]), a.phone,
-      `Hello ${a.name}, this is a friendly reminder from ${el("shopName").textContent}. Your balance is ${money(a.left)}. Thank you.`);
+      `Hello ${a.name}, this is a friendly reminder from ${businessSign()}. Your balance is ${money(a.left)}. Thank you.\nPowered by Akontaa`);
   });
 }
 
@@ -606,7 +617,7 @@ function showRepayments() {
     newest.filter(p => p.customer_phone === phone)
       .forEach(p => row(table, [niceDate(p.date), p.method, money(p.amount)],
         showSeller ? (team.find(m => m.user_id === p.received_by)?.role === "owner" ? "Received" : "Received by " + personName(p.received_by)) : "", 0));
-    const message = `Hello ${a.name}, you have paid ${money(a.paid)} of ${money(a.credit)}. Balance: ${money(a.left)}. Thank you.`;
+    const message = `Hello ${a.name}, you have paid ${money(a.paid)} of ${money(a.credit)}. Balance: ${money(a.left)}. Thank you.\n${businessSign()}\nPowered by Akontaa`;
     const link = make("a", "Send statement on WhatsApp", card);
     link.href = `https://wa.me/233${phone.slice(1)}?text=${encodeURIComponent(message)}`;
     link.target = "_blank";
@@ -903,6 +914,13 @@ onSave("payForm", () => api("rpc/record_repayment", {
   p_phone: el("debtor").value, p_amount: Number(el("paid").value), p_method: el("paidBy").value
 }), "Repayment saved");
 
+onSave("businessForm", () => {
+  const phone = el("businessPhone").value.replace(/\s/g, "");
+  if (!/^0\d{9}$/.test(phone)) throw new Error("Phone number must be 10 digits, starting with 0.");
+  document.activeElement.blur(); // lets the saved values show
+  return api("rpc/set_business_details", { p_name: el("businessName").value.trim(), p_phone: phone });
+}, "Business details saved");
+
 onSave("settingsForm", () => api("rpc/set_show_seller", {
   p_show: el("showSeller").value === "yes"
 }), "Settings saved");
@@ -929,8 +947,10 @@ el("signup").addEventListener("submit", async event => {
   button.disabled = true;
   const email = el("signupEmail").value.trim(), password = el("signupPassword").value;
   try {
+    const phone = el("signupPhone").value.replace(/\s/g, "");
+    if (!/^0\d{9}$/.test(phone)) throw new Error("Phone number must be 10 digits, starting with 0.");
     await send("/functions/v1/sign-up", {
-      code: el("signupCode").value.trim(), business: el("signupBusiness").value.trim(),
+      code: el("signupCode").value.trim(), business: el("signupBusiness").value.trim(), phone,
       name: el("signupName").value.trim(), email, password
     });
     el("signup").reset();
