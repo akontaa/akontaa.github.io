@@ -1137,6 +1137,7 @@ el("signup").addEventListener("submit", async event => {
     el("email").value = email;
     keep(await send("/auth/v1/token?grant_type=password", { email, password }));
     isPlatform = null;
+    localStorage.setItem("loginAt", Date.now()); // the 18 hours start now
     await load();
     toast("Welcome! Your 14 free days have started.");
   } catch (error) {
@@ -1167,6 +1168,7 @@ el("login").addEventListener("submit", async event => {
   try {
     keep(await send("/auth/v1/token?grant_type=password", { email: el("email").value.trim(), password: el("password").value }));
     isPlatform = null;
+    localStorage.setItem("loginAt", Date.now()); // the 18 hours start now
     el("password").value = "";
     setPasswords(["password"], "showPw", false);
     await load();
@@ -1313,6 +1315,37 @@ el("printReceipt").addEventListener("click", () => window.print());
 el("closeReceipt").addEventListener("click", closeReceipt);
 
 navigator.serviceWorker?.register("sw.js").catch(() => {});
+// ---------- A login lasts 18 hours: longer than the longest shop day ----------
+const LOGIN_HOURS = 18;
+let endingLogin = false;
+async function endOldLogin() {
+  if (!session || endingLogin) return;
+  const since = Number(localStorage.getItem("loginAt"));
+  if (!since) return localStorage.setItem("loginAt", Date.now()); // logged in before this rule
+  if (Date.now() - since < LOGIN_HOURS * 3600000) return;
+  // never in the middle of selling, and never when it may be impossible to log in again
+  const busy = cart.length || el("itemSearch").value || el("checkSale").open || document.body.classList.contains("showReceipt");
+  if (!navigator.onLine || busy || readQueue().some(q => !q.error)) return;
+  endingLogin = true;
+  try {
+    await api("members?select=user_id&limit=1"); // shows the internet really works
+    await send("/auth/v1/logout?scope=local", {}, session.access);
+  } catch (error) {
+    if (noNetwork(error)) return void (endingLogin = false); // try again later
+  }
+  localStorage.removeItem("offline");
+  localStorage.removeItem("loginAt");
+  sessionStorage.setItem("ended", "1");
+  signOut();
+}
+setInterval(endOldLogin, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) endOldLogin(); });
+if (sessionStorage.getItem("ended")) {
+  sessionStorage.removeItem("ended");
+  toast(`You were logged out because ${LOGIN_HOURS} hours have passed. Please log in again.`, true);
+}
+endOldLogin();
+
 if (session && !resetToken) {
   el("login").hidden = true; // already logged in: do not flash the login form while loading
   el("opening").hidden = false;
