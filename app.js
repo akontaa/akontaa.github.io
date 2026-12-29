@@ -537,6 +537,7 @@ function showPlan(until) {
   el("planNote").textContent = days > 0 ? `Your plan ends on ${niceDate(until)} (${days} day(s) left). Please renew.`
     : days > -3 ? `Your plan ended on ${niceDate(until)}. Renew now to avoid view-only mode.`
     : "Your plan has ended. You can view your records, but not add or change them. Please renew.";
+  el("planNote").textContent += " Payments are not refunded, except where the law requires it.";
 }
 
 function showPlatform() {
@@ -1128,7 +1129,7 @@ el("signup").addEventListener("submit", async event => {
     if (!/^0\d{9}$/.test(phone)) throw new Error("Phone number must be 10 digits, starting with 0.");
     await send("/functions/v1/sign-up", {
       code: el("signupCode").value.trim(), business: el("signupBusiness").value.trim(), phone,
-      name: el("signupName").value.trim(), email, password
+      name: el("signupName").value.trim(), email, password, agreed: el("signupAgree").checked
     });
     el("signup").reset();
     setPasswords(["signupPassword"], "showSignupPw", false);

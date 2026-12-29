@@ -175,3 +175,10 @@ body.showReceipt #app, body.showReceipt footer, body.showReceipt #login, body.sh
   body.showReceipt .items { font-size: 11px; }
   body.showReceipt tr { break-inside: avoid; }
 }
+
+/* Agreeing to the Terms, and the Terms and Privacy pages */
+.agree { display: flex; gap: 10px; align-items: flex-start; text-align: left; margin: 10px 0; font-size: 14px; }
+.agree input[type="checkbox"] { flex: none; width: 22px; height: 22px; margin: 0; padding: 0; }
+.legal { max-width: 640px; margin: auto; text-align: left; overflow-wrap: anywhere; }
+.legal h2 { font-size: 17px; margin: 20px 0 6px; }
+.agree a { display: inline; margin: 0; padding: 0; }
