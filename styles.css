@@ -123,3 +123,13 @@ td:last-child button.more { margin-left: auto; }
 .logo { display: block; width: 240px; max-width: 100%; height: auto; margin: 0 auto 8px; }
 #login h1 { margin-bottom: 20px; }
 #backup { background: #14532d; color: white; border-color: #14532d; font-weight: bold; max-width: 520px; }
+
+/* New sale: item search and the items added so far */
+#itemMatches button { display: block; text-align: left; background: white; color: #17211a; border-color: #c8cfc9; font-weight: normal; margin: 2px 0; overflow-wrap: anywhere; }
+#addItem, form #addItem { background: white; color: #14532d; border-color: #14532d; }
+#cart { background: white; border: 1px solid #c8cfc9; border-radius: 8px; padding: 4px 10px; margin: 6px 0; }
+#cart div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
+#cart div + div { border-top: 1px solid #ddd; }
+#cart span { min-width: 0; overflow-wrap: anywhere; }
+#cart button.small, form #cart button.small { flex: none; margin: 0; background: white; color: #b91c1c; border-color: #c8cfc9; }
+#opening { text-align: center; margin: 40px 0; }

@@ -2,24 +2,39 @@
 const el = id => document.getElementById(id);
 let items = [], sales = [], cancelled = [], payments = [], role = "staff", cancelId = null;
 let team = [], showSeller = false, additions = [];
-let itemCosts = [], saleCosts = [], closings = [], editId = null, lastSaleId = null;
+let itemCosts = [], saleCosts = [], closings = [], editId = null;
+let cart = [], lastReceipt = null; // items waiting to be saved as one sale, and the last one saved
 let businessPhone = "";
 let platform = null, codes = [], requests = [];
 const opened = new Set(); // rows whose options are showing
 let offline = false, syncing = Promise.resolve({});
+let isPlatform = null, lastLoad = 0, loading = Promise.resolve(), nextLoad = null;
 
-async function load() {
-  const [shops, members] = await Promise.all([api("shops?select=id,name,phone,show_seller,paid_until"), api("members?select=user_id,role,name,email,active")]);
+// Loads never run on top of each other. Calls made while one is running share the next one.
+function load() {
+  if (!nextLoad) {
+    nextLoad = loading.catch(() => {}).then(() => { nextLoad = null; return loadNow(); });
+    loading = nextLoad;
+  }
+  return nextLoad;
+}
+
+async function loadNow() {
+  // everything is asked for at the same time, which is much quicker on a slow network
+  const [shops, members, admin, i, s, p, a, ic, sc, dc, cr] = await Promise.all([
+    api("shops?select=id,name,phone,show_seller,paid_until"), api("members?select=user_id,role,name,email,active"),
+    isPlatform ?? api("rpc/is_platform_admin", {}),
+    readAll("items", "name,id"), readAll("sales", "id"), readAll("repayments", "id"), readAll("stock_additions", "id"),
+    readAll("item_costs", "item_id"), readAll("sale_costs", "sale_id"), readAll("day_closings", "id"), readAll("cancel_requests", "id")]);
   if (!shops.length) {
     localStorage.removeItem("offline");
     el("app").hidden = true;
+    el("opening").hidden = true;
     el("login").hidden = false;
     throw new Error("This login is switched off or not linked to a shop.");
   }
   const me = JSON.parse(atob(session.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub;
   role = members.find(m => m.user_id === me)?.role || "staff";
-  const [i, s, p, a, ic, sc, dc, cr] = await Promise.all([readAll("items", "name,id"), readAll("sales", "id"), readAll("repayments", "id"), readAll("stock_additions", "id"),
-    readAll("item_costs", "item_id"), readAll("sale_costs", "sale_id"), readAll("day_closings", "id"), readAll("cancel_requests", "id")]);
   requests = cr;
   additions = a;
   itemCosts = ic;
@@ -31,9 +46,8 @@ async function load() {
   cancelled = all.filter(x => x.cancelled_at);
   payments = p.map(x => ({ ...x, amount: Number(x.amount), date: x.created_at.slice(0, 10) }));
   // the platform owner can read every code; everyone else gets no platform page
-  const isPlatform = await api("rpc/is_platform_admin", {});
-  platform = isPlatform ? await api("rpc/platform_shops", {}) : null;
-  codes = isPlatform ? await api("invite_codes?select=code&used_at=is.null&order=created_at") : [];
+  isPlatform = admin;
+  [platform, codes] = admin ? await Promise.all([api("rpc/platform_shops", {}), api("invite_codes?select=code&used_at=is.null&order=created_at")]) : [null, []];
   el("shopName").textContent = shops[0].name;
   setOffline(false);
   el("stockForm").hidden = role !== "owner";
@@ -52,9 +66,11 @@ async function load() {
     el("businessPhone").value = businessPhone;
   }
   el("login").hidden = true;
+  el("opening").hidden = true;
   el("app").hidden = false;
   // a small copy, so that selling still works without internet
   localStorage.setItem("offline", JSON.stringify({ me, role, shop: shops[0].name, who: el("who").textContent, items }));
+  lastLoad = Date.now();
   show();
 }
 
@@ -63,7 +79,9 @@ const noNetwork = error => error.message.startsWith("No connection");
 const myId = () => JSON.parse(atob(session.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub;
 const readQueue = () => JSON.parse(localStorage.getItem("queue") || "[]");
 const writeQueue = queue => localStorage.setItem("queue", JSON.stringify(queue));
-const waitingQty = id => readQueue().filter(q => q.item === id).reduce((t, q) => t + q.qty, 0);
+const linesOf = q => q.lines || [q]; // a waiting sale holds one item, or several
+const waitingQty = id => readQueue().flatMap(linesOf).filter(l => l.item === id).reduce((t, l) => t + l.qty, 0);
+const cartQty = id => cart.filter(l => l.item === id).reduce((t, l) => t + l.qty, 0);
 
 function setOffline(value) {
   offline = value;
@@ -73,7 +91,11 @@ function setOffline(value) {
 
 function goOffline() {
   const copy = JSON.parse(localStorage.getItem("offline") || "null");
-  if (!session || !copy || copy.me !== myId()) return toast("No internet. Connect once to start using this phone.", true);
+  el("opening").hidden = true;
+  if (!session || !copy || copy.me !== myId()) {
+    el("login").hidden = !el("app").hidden;
+    return toast("No internet. Connect once to start using this phone.", true);
+  }
   items = copy.items;
   role = copy.role;
   el("shopName").textContent = copy.shop;
@@ -100,15 +122,19 @@ function sendQueue() {
     for (const q of readQueue()) {
       if (!session || q.user !== myId() || q.error) continue;
       try {
-        const id = await api("rpc/record_offline_sale", {
-          p_client: q.id, p_item: q.item, p_qty: q.qty, p_method: q.method,
-          p_name: q.name, p_phone: q.phone, p_price: q.price, p_sold_at: q.at
-        });
+        const who = { p_method: q.method, p_name: q.name, p_phone: q.phone, p_sold_at: q.at };
+        const id = q.lines
+          ? await api("rpc/record_basket", { p_basket: q.id, p_lines: q.lines.map(({ itemName, ...line }) => line), ...who })
+          : await api("rpc/record_offline_sale", { p_client: q.id, p_item: q.item, p_qty: q.qty, p_price: q.price, ...who });
+        // take it off the stock shown here at once, without waiting for the next load
+        linesOf(q).forEach(l => { const item = items.find(i => i.id === l.item); if (item) item.qty -= l.qty; });
+        const copy = JSON.parse(localStorage.getItem("offline") || "null");
+        if (copy) localStorage.setItem("offline", JSON.stringify({ ...copy, items }));
         writeQueue(readQueue().filter(x => x.id !== q.id));
         results[q.id] = { saleId: id };
       } catch (error) {
         // no network or server trouble: keep it and try later
-        if (!error.status || error.status === 401 || error.status >= 500) break;
+        if (!error.status || [401, 408, 429].includes(error.status) || error.status >= 500) break;
         writeQueue(readQueue().map(x => x.id === q.id ? { ...x, error: error.message } : x));
         results[q.id] = { error: error.message };
       }
@@ -124,7 +150,8 @@ function showWaiting() {
   el("waitingList").innerHTML = "";
   queue.forEach(q => {
     const note = q.error ? "\u26A0 Not sent: " + q.error : q.user !== myId() ? "Log in as the person who sold it to send" : "Waiting for internet";
-    row(el("waitingList"), [`${q.qty} x ${q.itemName} (${q.method})`, money(q.qty * q.price)], note, 0);
+    row(el("waitingList"), [`${linesOf(q).map(l => `${l.qty} x ${l.itemName}`).join(", ")} (${q.method})`,
+      money(linesOf(q).reduce((t, l) => t + l.qty * l.price, 0))], note, 0);
     if (role !== "owner" || !q.error) return;
     const button = make("button", "Remove", el("waitingList").lastChild.children[0]);
     button.type = "button";
@@ -184,14 +211,19 @@ function whatsApp(link, phone, message) {
 }
 // How messages to customers name the business
 const businessSign = () => el("shopName").textContent + (businessPhone ? `, Tel: ${businessPhone}` : "");
+// the number printed on the receipt: items sold together share the first one
+const receiptNo = s => s.basket_id ? Math.min(...sales.filter(x => x.basket_id === s.basket_id).map(x => x.id)) : s.id;
+const countSales = list => new Set(list.map(s => s.basket_id || s.id)).size;
+
 function receipt(link, s) {
+  const lines = s.lines || (s.basket_id ? sales.filter(x => x.basket_id === s.basket_id) : [s]);
   whatsApp(link, s.customer_phone, [
     el("shopName").textContent,
     ...(businessPhone ? [`Tel: ${businessPhone}`] : []),
-    `Receipt No. ${s.id}`,
+    `Receipt No. ${s.lines ? s.id : receiptNo(s)}`,
     `${niceDate(s.created_at)}, ${s.created_at.slice(11, 16)}`,
-    `${s.qty} x ${s.item_name} at ${money(Number(s.price))}`,
-    `Total: ${money(s.amount)}`,
+    ...lines.map(l => `${l.qty} x ${l.item_name} at ${money(Number(l.price))}`),
+    `Total: ${money(lines.reduce((t, l) => t + l.amount, 0))}`,
     s.method === "Credit" ? "Bought on credit" : `Paid by ${s.method}`,
     "Thank you.",
     "Powered by Akontaa"
@@ -231,8 +263,12 @@ function accounts() {
 }
 
 // ---------- Screens ----------
+// Only the page being looked at is drawn, so the app stays quick as records grow
 function show() {
-  showHome(); showSaleForm(); showStock(); showDebts(); showRepayments(); showRecords(); showClosing(); showStaff(); showPlatform(); showReport(); showRequests();
+  const screens = { homePage: showHome, salePage: showSaleForm, stockPage: showStock, debtPage: showDebts, repayPage: showRepayments,
+    recordPage: showRecords, closingPage: showClosing, settingsPage: showStaff, platformPage: showPlatform, reportPage: showReport };
+  showRequests();
+  Object.entries(screens).forEach(([page, draw]) => { if (!el(page).hidden) draw(); });
 }
 
 // A small button that shows or hides the options for one row
@@ -339,8 +375,9 @@ function reportDates() {
 function groupSales(list, key) {
   const groups = new Map();
   list.forEach(s => {
-    const g = groups.get(s[key]) || { id: s[key], count: 0, qty: 0, amount: 0, name: s.item_name };
-    g.count += 1;
+    const g = groups.get(s[key]) || { id: s[key], baskets: new Set(), count: 0, qty: 0, amount: 0, name: s.item_name };
+    g.baskets.add(s.basket_id || s.id);
+    g.count = g.baskets.size;
     g.qty += s.qty;
     g.amount += s.amount;
     groups.set(s[key], g);
@@ -374,7 +411,7 @@ function showReport() {
 
   el("reportTitle").textContent = title;
   el("reportTotal").textContent = money(total(reportRows));
-  el("reportCount").textContent = reportRows.length;
+  el("reportCount").textContent = countSales(reportRows);
   el("reportQty").textContent = qty;
   el("reportCash").textContent = money(total(reportRows, "Cash"));
   el("reportMomo").textContent = money(total(reportRows, "MoMo"));
@@ -403,7 +440,7 @@ function showReport() {
     s.amount.toFixed(2)]);
 
   whatsApp(el("reportShare"), null, [`Sales report: ${title}`, `Total sales: ${money(total(reportRows))}`,
-    `Number of sales: ${reportRows.length}`, ...byItem.map(g => `- ${items.find(i => i.id === g.id)?.name || g.name}: ${g.qty}, ${money(g.amount)}`)].join("\n"));
+    `Number of sales: ${countSales(reportRows)}`, ...byItem.map(g => `- ${items.find(i => i.id === g.id)?.name || g.name}: ${g.qty}, ${money(g.amount)}`)].join("\n"));
 }
 
 // A file that opens in Excel, Numbers or Google Sheets
@@ -544,17 +581,83 @@ function showHome() {
 }
 
 function showSaleForm() {
-  options(el("item"), items.map(i => [i.id, `${i.name} (${i.qty - waitingQty(i.id)} left)`]), "Choose item");
+  options(el("item"), items.map(i => [i.id, i.name]), "");
+  if (el("item").value) el("itemSearch").value = items.find(i => i.id === el("item").value).name;
+  if (document.activeElement === el("itemSearch")) showMatches();
+  showCart();
   showWaiting();
   preview();
-  const last = sales.find(s => s.id === lastSaleId);
+  const last = lastReceipt && !cancelled.some(s => s.id === lastReceipt.id) ? lastReceipt : null;
   el("receiptLink").hidden = !last;
   if (last) receipt(el("receiptLink"), last);
+}
+const stockLeft = item => item.qty - waitingQty(item.id) - cartQty(item.id);
+
+// The items matching what has been typed: every word must appear in the name
+function findItems() {
+  const words = el("itemSearch").value.trim().toLowerCase().split(/\s+/);
+  const starts = i => i.name.toLowerCase().startsWith(words[0]) ? 0 : 1;
+  return items.filter(i => words.every(w => i.name.toLowerCase().includes(w))).sort((a, b) => starts(a) - starts(b));
+}
+function showMatches() {
+  const box = el("itemMatches");
+  box.innerHTML = "";
+  box.hidden = Boolean(el("item").value);
+  if (box.hidden) return;
+  const found = findItems();
+  if (!found.length) make("small", items.length ? "No item with that name." : "No items in stock yet.", box);
+  found.slice(0, 8).forEach(i => {
+    const button = make("button", `${i.name}: ${money(Number(i.price))} (${stockLeft(i)} left)`, box);
+    button.type = "button";
+    button.addEventListener("click", () => chooseItem(i));
+  });
+  if (found.length > 8) make("small", `${found.length - 8} more. Type more letters.`, box);
+}
+function chooseItem(item) {
+  el("item").value = item.id;
+  el("itemSearch").value = item.name;
+  el("itemMatches").hidden = true;
+  preview();
+  el("qty").focus();
+}
+function clearPick() {
+  el("item").value = el("itemSearch").value = el("qty").value = "";
+  el("itemMatches").hidden = true;
+  preview();
+}
+
+// The item and quantity now typed in, checked against the stock
+function pickedLine() {
+  const item = items.find(i => i.id === el("item").value);
+  if (!item) throw new Error(el("itemSearch").value.trim() ? "Tap the item in the list under the search box." : "Choose an item.");
+  const qty = Number(el("qty").value);
+  if (!Number.isInteger(qty) || qty < 1) throw new Error("Enter the quantity.");
+  if (qty > stockLeft(item)) throw new Error(`Only ${stockLeft(item)} left of ${item.name}`);
+  return { item: item.id, itemName: item.name, qty, price: Number(item.price) };
+}
+// the same item added twice becomes one line
+function addLine(list, line) {
+  const same = list.find(l => l.item === line.item && l.price === line.price);
+  return same ? list.map(l => l === same ? { ...l, qty: l.qty + line.qty } : l) : [...list, line];
+}
+function showCart() {
+  el("cart").innerHTML = "";
+  el("cart").hidden = !cart.length;
+  cart.forEach(line => {
+    const entry = make("div", "", el("cart"));
+    make("span", `${line.qty} x ${line.itemName}: ${money(line.qty * line.price)}`, entry);
+    actionButton("Remove", entry, () => {
+      cart = cart.filter(l => l !== line);
+      showCart();
+      preview();
+    }, true);
+  });
 }
 function preview() {
   const item = items.find(i => i.id === el("item").value);
   el("price").value = item ? Number(item.price).toFixed(2) : "";
-  el("preview").textContent = "Total: " + money(item ? Number(item.price) * Number(el("qty").value) : 0);
+  const inCart = cart.reduce((t, l) => t + l.qty * l.price, 0);
+  el("preview").textContent = "Total: " + money(inCart + (item ? Number(item.price) * Number(el("qty").value) : 0));
 }
 
 function showStock() {
@@ -644,7 +747,7 @@ function showRecords() {
   el("list").innerHTML = "";
   [...chosen].reverse().forEach(s => {
     row(el("list"), [niceDate(s.date), s.item_name, s.qty, s.amount.toFixed(2)],
-      s.method + (s.customer_name ? ` - ${s.customer_name}` : "") +
+      s.method + (s.customer_name ? ` - ${s.customer_name}` : "") + (s.basket_id ? ` | Receipt ${receiptNo(s)}` : "") +
       (showSeller ? ` | Sold by ${personName(s.sold_by)}` : ""), 1);
     if (s.price_check && !s.checked_at) {
       const cell = el("list").lastChild.children[1];
@@ -838,21 +941,26 @@ el("backup").addEventListener("click", downloadBackup);
 
 // ---------- Actions ----------
 // One save at a time, so a double tap cannot record a sale twice
-function onSave(formId, work, done) {
+function onSave(formId, work, done, background) {
   el(formId).addEventListener("submit", async event => {
     event.preventDefault();
     const button = el(formId).querySelector("button:not([type])"); // the save button, not the eye
     if (button.disabled) return;
     button.disabled = true;
+    const label = button.textContent;
+    button.textContent = "Saving...";
     try {
       const message = await work();
       el(formId).reset();
       toast(typeof message === "string" ? message : done);
-      await load().catch(e => noNetwork(e) ? goOffline() : toast("Saved. Open the menu and pick a page to see it."));
+      const reload = load().catch(e => noNetwork(e) ? goOffline() : toast("Saved. Open the menu and pick a page to see it."));
+      if (!background) await reload; // the seller does not wait: the next customer is here
     } catch (error) {
       toast("Not saved. " + error.message, true);
     } finally {
       button.disabled = false;
+      // some forms change their own button text while saving
+      if (button.textContent === "Saving...") button.textContent = label;
     }
   });
   el(formId).addEventListener("invalid", () => toast("Not saved. Check the highlighted box.", true), true);
@@ -864,15 +972,17 @@ onSave("saleForm", async () => {
   const phone = el("phone").value.replace(/\s/g, "");
   if (credit && !name) throw new Error("Enter the customer's name.");
   if (credit && !/^0\d{9}$/.test(phone)) throw new Error("Phone number must be 10 digits, starting with 0.");
-  const item = items.find(i => i.id === el("item").value);
-  const qty = Number(el("qty").value);
-  const left = item.qty - waitingQty(item.id);
-  if (qty > left) throw new Error(`Only ${left} left in stock`);
+  // an item typed in but not yet added is part of the sale too
+  const typed = el("itemSearch").value.trim() || el("qty").value;
+  const lines = typed || !cart.length ? addLine(cart, pickedLine()) : cart;
+  if (lines.length > 50) throw new Error("A sale can have up to 50 items.");
+  const amount = lines.reduce((t, l) => t + l.qty * l.price, 0);
   const sale = {
-    id: crypto.randomUUID(), user: myId(), item: item.id, itemName: item.name, qty, price: Number(item.price),
-    method: el("method").value, name: credit ? name : null, phone: credit ? phone : null, at: new Date().toISOString()
+    id: crypto.randomUUID(), user: myId(), method: el("method").value,
+    name: credit ? name : null, phone: credit ? phone : null, at: new Date().toISOString(),
+    ...(lines.length === 1 ? lines[0] : { lines: lines.map(l => ({ client: crypto.randomUUID(), ...l })) })
   };
-  if (!confirm(`Save this sale?\n${qty} x ${item.name}\n${money(qty * sale.price)}, ${sale.method}${credit ? " (" + name + ")" : ""}`))
+  if (!confirm(`Save this sale?\n${lines.map(l => `${l.qty} x ${l.itemName}`).join("\n")}\nTotal ${money(amount)}, ${sale.method}${credit ? " (" + name + ")" : ""}`))
     throw new Error("Check the details, then save again.");
   writeQueue([...readQueue(), sale]); // kept on the phone first, so it cannot be lost
   const result = (await sendQueue())[sale.id];
@@ -880,14 +990,19 @@ onSave("saleForm", async () => {
     writeQueue(readQueue().filter(x => x.id !== sale.id)); // refused while you are here: fix it and save again
     throw new Error(result.error);
   }
-  lastSaleId = result?.saleId || null;
+  lastReceipt = result?.saleId ? {
+    id: result.saleId, created_at: sale.at, method: sale.method, customer_phone: sale.phone,
+    lines: lines.map(l => ({ item_name: l.itemName, qty: l.qty, price: l.price, amount: l.qty * l.price }))
+  } : null;
+  cart = [];
+  clearPick();
+  el("method").value = "Cash";
   el("creditFields").hidden = true;
   el("phoneHint").textContent = "";
-  if (!result) {
-    showSaleForm();
-    return "Kept on this phone. It will be sent when the internet returns.";
-  }
-}, "Sale saved");
+  el("customer").value = el("phone").value = "";
+  showSaleForm();
+  if (!result) return "Kept on this phone. It will be sent when the internet returns.";
+}, "Sale saved", true);
 
 onSave("stockForm", () => api("rpc/save_item_with_cost", {
   p_name: el("stockName").value.trim(), p_price: Number(el("stockPrice").value),
@@ -959,6 +1074,7 @@ el("signup").addEventListener("submit", async event => {
     el("login").hidden = false;
     el("email").value = email;
     keep(await send("/auth/v1/token?grant_type=password", { email, password }));
+    isPlatform = null;
     await load();
     toast("Welcome! Your 14 free days have started.");
   } catch (error) {
@@ -982,15 +1098,24 @@ el("keepSale").addEventListener("click", () => el("cancelForm").hidden = true);
 
 el("login").addEventListener("submit", async event => {
   event.preventDefault();
+  const button = el("login").querySelector("button:not([type])");
+  if (button.disabled) return;
+  button.disabled = true;
+  button.textContent = "Logging in...";
   try {
     keep(await send("/auth/v1/token?grant_type=password", { email: el("email").value.trim(), password: el("password").value }));
+    isPlatform = null;
     el("password").value = "";
     setPasswords(["password"], "showPw", false);
     await load();
     syncAndReload().catch(() => {});
     toast("Login successful. You are logged in as " + (role === "owner" ? "Admin." : "Staff."));
   } catch (error) {
-    toast(error.message, true);
+    if (session && noNetwork(error)) goOffline();
+    else toast(error.message === "Invalid login credentials" ? "Wrong email or password. Check capital letters, or tap the eye to see what you typed." : error.message, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Log in";
   }
 });
 
@@ -1049,14 +1174,20 @@ el("newpw").addEventListener("submit", async event => {
 el("logout").addEventListener("click", async () => {
   if ((offline || readQueue().length) && !confirm("Some sales may not be sent yet, and you need internet to log in again. Log out?")) return;
   localStorage.removeItem("offline");
-  try { await send("/auth/v1/logout", {}, session.access); } catch {}
+  // "local" logs out this device only, not the person's other phones
+  try { await send("/auth/v1/logout?scope=local", {}, session.access); } catch {}
   signOut();
 });
 
 // Records update by themselves: when you change page or come back to the app
 function refresh() {
-  if (session && !el("app").hidden) syncAndReload().catch(e => noNetwork(e) ? goOffline() : toast(e.message, true));
+  if (!session || el("app").hidden) return;
+  // just loaded and nothing waiting to be sent: no need to fetch it all again
+  if (!offline && !readQueue().length && Date.now() - lastLoad < 20000) return;
+  syncAndReload().catch(e => noNetwork(e) ? goOffline() : toast(e.message, true));
 }
+// a sale kept on the phone is tried again every minute
+setInterval(() => { if (!document.hidden && readQueue().some(q => !q.error)) refresh(); }, 60000);
 window.addEventListener("online", refresh);
 el("sendNow").addEventListener("click", () =>
   syncAndReload(true).catch(e => toast(e.message, true)));
@@ -1077,7 +1208,32 @@ tabs.forEach(tab => tab.addEventListener("click", () => {
   refresh();
 }));
 
-el("item").addEventListener("change", preview);
+el("itemSearch").addEventListener("input", () => {
+  el("item").value = "";
+  showMatches();
+  preview();
+});
+el("itemSearch").addEventListener("focus", showMatches);
+// the keyboard's Go key picks the first match instead of saving the sale
+el("itemSearch").addEventListener("keydown", event => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  const first = findItems()[0];
+  if (first && el("itemSearch").value.trim()) chooseItem(first);
+});
+el("addItem").addEventListener("click", () => {
+  if (el("saleForm").querySelector("button:not([type])").disabled) return; // a sale is being saved
+  try {
+    if (cart.length >= 50) throw new Error("A sale can have up to 50 items.");
+    cart = addLine(cart, pickedLine());
+    clearPick();
+    showCart();
+    preview();
+    el("itemSearch").focus();
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
 el("qty").addEventListener("input", preview);
 el("method").addEventListener("change", () => el("creditFields").hidden = el("method").value !== "Credit");
 el("phone").addEventListener("input", () => {
@@ -1091,4 +1247,13 @@ el("repayPeriod").addEventListener("change", showRepayments);
 el("search").addEventListener("input", showRepayments);
 
 navigator.serviceWorker?.register("sw.js").catch(() => {});
-if (session && !resetToken) syncAndReload().catch(e => noNetwork(e) ? goOffline() : toast(e.message, true));
+if (session && !resetToken) {
+  el("login").hidden = true; // already logged in: do not flash the login form while loading
+  el("opening").hidden = false;
+  syncAndReload().catch(e => {
+    if (noNetwork(e)) return goOffline();
+    el("opening").hidden = true;
+    el("login").hidden = !el("app").hidden;
+    toast(e.message, true);
+  });
+}
