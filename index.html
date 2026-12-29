@@ -7,10 +7,10 @@
 <meta name="referrer" content="no-referrer">
 <title>Akontaa</title>
 <meta name="apple-mobile-web-app-title" content="Akontaa">
-<link rel="icon" href="icon.png?v=25">
-<link rel="apple-touch-icon" href="icon.png?v=25">
+<link rel="icon" href="icon.png?v=26">
+<link rel="apple-touch-icon" href="icon.png?v=26">
 <link rel="preconnect" href="https://kqskmtaefogqogwljffb.supabase.co" crossorigin>
-<link rel="stylesheet" href="styles.css?v=25">
+<link rel="stylesheet" href="styles.css?v=26">
 </head>
 <body>
 <div id="toast" role="status" hidden></div>
@@ -18,7 +18,7 @@
 <p id="opening" hidden>Opening your shop...</p>
 
 <form id="login">
-  <h1><img class="logo" src="logo.png?v=25" alt="Akontaa by Havilah"></h1>
+  <h1><img class="logo" src="logo.png?v=26" alt="Akontaa by Havilah"></h1>
   <input id="email" autocapitalize="off" autocorrect="off" spellcheck="false" type="email" placeholder="Email" autocomplete="username" required>
   <div class="pw"><input id="password" autocapitalize="off" autocorrect="off" spellcheck="false" type="password" placeholder="Password" autocomplete="current-password" required><button type="button" id="showPw" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20L20 4"/></svg></button></div>
   <button>Log in</button>
@@ -27,7 +27,7 @@
 </form>
 
 <form id="signup" hidden>
-  <img class="logo" src="logo.png?v=25" alt="Akontaa by Havilah">
+  <img class="logo" src="logo.png?v=26" alt="Akontaa by Havilah">
   <h1>Create business account</h1>
   <p>14 days free.</p>
   <input id="signupCode" placeholder="Invite code" maxlength="8" autocapitalize="characters" autocomplete="off" required>
@@ -41,7 +41,7 @@
 </form>
 
 <form id="newpw" hidden>
-  <img class="logo" src="logo.png?v=25" alt="Akontaa by Havilah">
+  <img class="logo" src="logo.png?v=26" alt="Akontaa by Havilah">
   <h1>New password</h1>
   <input id="pw1" autocapitalize="off" autocorrect="off" spellcheck="false" type="password" placeholder="New password (8 or more characters)" autocomplete="new-password" minlength="8" required>
   <div class="pw"><input id="pw2" autocapitalize="off" autocorrect="off" spellcheck="false" type="password" placeholder="Type it again" autocomplete="new-password" minlength="8" required><button type="button" id="showNewPw" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20L20 4"/></svg></button></div>
@@ -105,6 +105,7 @@
       </div>
       <button>Save sale</button>
     </form>
+    <button type="button" id="viewReceipt" hidden>View or print last receipt</button>
     <a id="receiptLink" target="_blank" rel="noopener" hidden>Send receipt on WhatsApp</a>
     <div id="waitingBox" hidden>
       <h3>Waiting to be sent</h3>
@@ -314,6 +315,8 @@
       <input id="businessName" maxlength="80" required>
       <label for="businessPhone">Business phone</label>
       <input id="businessPhone" type="tel" placeholder="e.g. 0241234567" required>
+      <label for="businessAddress">Shop address or location (optional)</label>
+      <input id="businessAddress" maxlength="120" placeholder="e.g. Market Road, Tema">
       <button>Save business details</button>
     </form>
     <h3>Records</h3>
@@ -337,6 +340,58 @@
   </section>
 </main>
 
+<dialog id="checkSale" aria-labelledby="checkTitle">
+  <form method="dialog">
+    <h2 id="checkTitle">Check this sale</h2>
+    <table class="items">
+      <thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead>
+      <tbody id="checkItems"></tbody>
+    </table>
+    <p class="big"><span>Total</span><strong id="checkTotal"></strong></p>
+    <p id="checkMethod"></p>
+    <button value="yes">Confirm and save</button>
+    <button value="no" class="back">Go back</button>
+  </form>
+</dialog>
+
+<div id="receiptView">
+  <div id="receipt">
+    <svg class="mark" viewBox="0 0 100 100" width="84" height="84" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="50" cy="50" r="47" stroke-width="1" stroke-dasharray="4 4"/>
+      <path d="M46 72H27l4-42h36l2 18"/>
+      <path d="M39 37v-9a10 10 0 0 1 20 0v9"/>
+      <path d="M46 51h5l4 18h18M52 56h25l-3 9H54"/>
+      <circle cx="57" cy="76" r="2.5"/><circle cx="71" cy="76" r="2.5"/>
+    </svg>
+    <h2 id="rShop"></h2>
+    <p id="rAddress"></p>
+    <p id="rPhone"></p>
+    <dl>
+      <div><dt>Receipt No:</dt><dd id="rNumber"></dd></div>
+      <div><dt>Date:</dt><dd id="rDate"></dd></div>
+      <div id="rCustomerRow"><dt>Customer:</dt><dd id="rCustomer"></dd></div>
+      <div><dt>Cashier:</dt><dd id="rCashier"></dd></div>
+    </dl>
+    <table class="items">
+      <thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead>
+      <tbody id="rItems"></tbody>
+    </table>
+    <p class="big"><span>TOTAL:</span><strong id="rTotal"></strong></p>
+    <dl>
+      <div><dt>Amount paid:</dt><dd id="rPaid"></dd></div>
+      <div class="owed"><dt id="rBalanceLabel"></dt><dd id="rBalance"></dd></div>
+      <div><dt>Payment method:</dt><dd id="rMethod"></dd></div>
+    </dl>
+    <p class="thanks">Thank you for your purchase!<br>&#9825;</p>
+    <p class="powered">Powered by Akontaa</p>
+  </div>
+  <div id="receiptButtons">
+    <button type="button" id="printReceipt">Print receipt</button>
+    <a id="rShare" target="_blank" rel="noopener">Send on WhatsApp</a>
+    <button type="button" id="closeReceipt">Done</button>
+  </div>
+</div>
+
 <footer>
   <p>Powered by <strong>Havilah Tech Solutions</strong></p>
   <p>Support: <a href="tel:+233500652259">0500 652 259</a></p>
@@ -344,8 +399,8 @@
 </footer>
 
 <!-- Order matters: settings, then database, then screens -->
-<script src="config.js?v=25"></script>
-<script src="db.js?v=25"></script>
-<script src="app.js?v=25"></script>
+<script src="config.js?v=26"></script>
+<script src="db.js?v=26"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>

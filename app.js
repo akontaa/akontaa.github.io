@@ -4,7 +4,7 @@ let items = [], sales = [], cancelled = [], payments = [], role = "staff", cance
 let team = [], showSeller = false, additions = [];
 let itemCosts = [], saleCosts = [], closings = [], editId = null;
 let cart = [], lastReceipt = null; // items waiting to be saved as one sale, and the last one saved
-let businessPhone = "";
+let businessPhone = "", businessAddress = "";
 let platform = null, codes = [], requests = [];
 const opened = new Set(); // rows whose options are showing
 let offline = false, syncing = Promise.resolve({});
@@ -22,7 +22,7 @@ function load() {
 async function loadNow() {
   // everything is asked for at the same time, which is much quicker on a slow network
   const [shops, members, admin, i, s, p, a, ic, sc, dc, cr] = await Promise.all([
-    api("shops?select=id,name,phone,show_seller,paid_until"), api("members?select=user_id,role,name,email,active"),
+    api("shops?select=id,name,phone,address,show_seller,paid_until"), api("members?select=user_id,role,name,email,active"),
     isPlatform ?? api("rpc/is_platform_admin", {}),
     readAll("items", "name,id"), readAll("sales", "id"), readAll("repayments", "id"), readAll("stock_additions", "id"),
     readAll("item_costs", "item_id"), readAll("sale_costs", "sale_id"), readAll("day_closings", "id"), readAll("cancel_requests", "id")]);
@@ -61,15 +61,17 @@ async function loadNow() {
   showPlan(shops[0].paid_until);
   el("showSeller").value = showSeller ? "yes" : "no";
   businessPhone = shops[0].phone || "";
+  businessAddress = shops[0].address || "";
   if (!el("businessForm").contains(document.activeElement)) { // do not overwrite what is being typed
     el("businessName").value = shops[0].name;
     el("businessPhone").value = businessPhone;
+    el("businessAddress").value = businessAddress;
   }
   el("login").hidden = true;
   el("opening").hidden = true;
   el("app").hidden = false;
   // a small copy, so that selling still works without internet
-  localStorage.setItem("offline", JSON.stringify({ me, role, shop: shops[0].name, who: el("who").textContent, items }));
+  localStorage.setItem("offline", JSON.stringify({ me, role, shop: shops[0].name, phone: businessPhone, address: businessAddress, who: el("who").textContent, items }));
   lastLoad = Date.now();
   show();
 }
@@ -98,6 +100,8 @@ function goOffline() {
   }
   items = copy.items;
   role = copy.role;
+  businessPhone = copy.phone || "";
+  businessAddress = copy.address || "";
   el("shopName").textContent = copy.shop;
   el("who").textContent = copy.who;
   el("login").hidden = true;
@@ -211,24 +215,81 @@ function whatsApp(link, phone, message) {
 }
 // How messages to customers name the business
 const businessSign = () => el("shopName").textContent + (businessPhone ? `, Tel: ${businessPhone}` : "");
-// the number printed on the receipt: items sold together share the first one
-const receiptNo = s => s.basket_id ? Math.min(...sales.filter(x => x.basket_id === s.basket_id).map(x => x.id)) : s.id;
+// the number printed on the receipt: items sold together share the first one, even if one is cancelled
+const receiptNo = s => s.basket_id ? Math.min(...[...sales, ...cancelled].filter(x => x.basket_id === s.basket_id).map(x => x.id)) : s.id;
 const countSales = list => new Set(list.map(s => s.basket_id || s.id)).size;
+// a sale just saved carries its own lines; an older one is looked up
+const receiptLines = s => s.lines || (s.basket_id ? sales.filter(x => x.basket_id === s.basket_id) : [s]);
+const receiptTotal = s => receiptLines(s).reduce((t, l) => t + l.amount, 0);
 
 function receipt(link, s) {
-  const lines = s.lines || (s.basket_id ? sales.filter(x => x.basket_id === s.basket_id) : [s]);
+  const number = s.lines ? s.id : receiptNo(s);
   whatsApp(link, s.customer_phone, [
     el("shopName").textContent,
+    ...(businessAddress ? [businessAddress] : []),
     ...(businessPhone ? [`Tel: ${businessPhone}`] : []),
-    `Receipt No. ${s.lines ? s.id : receiptNo(s)}`,
+    ...(number ? [`Receipt No. ${number}`] : []), // a sale not yet sent has no number
     `${niceDate(s.created_at)}, ${s.created_at.slice(11, 16)}`,
-    ...lines.map(l => `${l.qty} x ${l.item_name} at ${money(Number(l.price))}`),
-    `Total: ${money(lines.reduce((t, l) => t + l.amount, 0))}`,
+    ...receiptLines(s).map(l => `${l.qty} x ${l.item_name} at ${money(Number(l.price))}`),
+    `Total: ${money(receiptTotal(s))}`,
     s.method === "Credit" ? "Bought on credit" : `Paid by ${s.method}`,
     "Thank you.",
     "Powered by Akontaa"
   ].join("\n"));
 }
+
+// Rows of Item, Qty, Price, Amount, for the receipt and for checking a sale
+function itemRows(body, lines) {
+  el(body).innerHTML = "";
+  lines.forEach(l => row(el(body), [l.item_name, l.qty, Number(l.price).toFixed(2), (l.qty * l.price).toFixed(2)]));
+}
+
+function openReceipt(s) {
+  const number = s.lines ? s.id : receiptNo(s);
+  const credit = s.method === "Credit";
+  const total_ = receiptTotal(s);
+  // what the customer owes now, when the app knows it (it may not without internet)
+  let debt = null;
+  if (credit && s.id) {
+    const account = accounts().find(a => a.phone === s.customer_phone);
+    const listed = [...sales, ...cancelled].some(x => x.id === s.id);
+    debt = (account?.left || 0) + (listed ? 0 : total_);
+  }
+  el("rShop").textContent = el("shopName").textContent;
+  el("rAddress").textContent = businessAddress;
+  el("rAddress").hidden = !businessAddress;
+  el("rPhone").textContent = businessPhone ? `\u260E ${businessPhone}` : "";
+  el("rPhone").hidden = !businessPhone;
+  el("rNumber").textContent = number ? String(number).padStart(4, "0") : "Not sent yet";
+  el("rDate").textContent = `${new Date(s.created_at).toLocaleDateString("en-GB", { timeZone: "UTC" })}, ${s.created_at.slice(11, 16)}`;
+  el("rCustomer").textContent = s.customer_name || "";
+  el("rCustomerRow").hidden = !s.customer_name;
+  el("rCashier").textContent = s.cashier || personName(s.sold_by);
+  itemRows("rItems", receiptLines(s));
+  el("rTotal").textContent = money(total_);
+  el("rPaid").textContent = money(credit ? 0 : total_);
+  el("rBalanceLabel").textContent = debt === null ? "Balance / Debt owed" : "Total debt owed now";
+  el("rBalance").textContent = money(credit ? debt ?? total_ : 0);
+  el("rMethod").textContent = s.method;
+  receipt(el("rShare"), s);
+  document.body.classList.add("showReceipt");
+  window.scrollTo(0, 0);
+}
+function closeReceipt() {
+  document.body.classList.remove("showReceipt");
+}
+
+// Shows what is about to be saved and waits for Yes or No
+function checkSale(lines, sale) {
+  const box = el("checkSale");
+  itemRows("checkItems", lines.map(l => ({ ...l, item_name: l.itemName })));
+  el("checkTotal").textContent = money(lines.reduce((t, l) => t + l.qty * l.price, 0));
+  el("checkMethod").textContent = sale.method === "Credit" ? `On credit: ${sale.name}, ${sale.phone}` : `Paid by ${sale.method}`;
+  box.returnValue = "";
+  box.showModal();
+  return new Promise(done => box.addEventListener("close", () => done(box.returnValue === "yes"), { once: true }));
+}
+
 function options(select, list, blank) {
   const chosen = select.value;
   select.innerHTML = "";
@@ -588,7 +649,7 @@ function showSaleForm() {
   showWaiting();
   preview();
   const last = lastReceipt && !cancelled.some(s => s.id === lastReceipt.id) ? lastReceipt : null;
-  el("receiptLink").hidden = !last;
+  el("receiptLink").hidden = el("viewReceipt").hidden = !last;
   if (last) receipt(el("receiptLink"), last);
 }
 const stockLeft = item => item.qty - waitingQty(item.id) - cartQty(item.id);
@@ -771,7 +832,8 @@ function showRecords() {
     if (request?.status === "waiting") make("small", `\u23F3 Waiting for approval: ${request.reason}`, cells[1]);
     if (request?.status === "rejected") make("small", "Cancellation request rejected", cells[1]);
     const box = moreMenu(cells[3], cells[1], "sale" + s.id, s.item_name);
-    receipt(make("a", "Receipt", box), s);
+    actionButton("View or print receipt", box, () => openReceipt(s));
+    receipt(make("a", "Send on WhatsApp", box), s);
     if (role === "owner") actionButton("Cancel sale", box, () => askCancel(s), true);
     else if (request?.status !== "waiting") actionButton("Request cancellation", box, () => askCancel(s), true);
     else whatsApp(make("a", "Alert admin", box), null,
@@ -976,24 +1038,23 @@ onSave("saleForm", async () => {
   const typed = el("itemSearch").value.trim() || el("qty").value;
   const lines = typed || !cart.length ? addLine(cart, pickedLine()) : cart;
   if (lines.length > 50) throw new Error("A sale can have up to 50 items.");
-  const amount = lines.reduce((t, l) => t + l.qty * l.price, 0);
   const sale = {
     id: crypto.randomUUID(), user: myId(), method: el("method").value,
     name: credit ? name : null, phone: credit ? phone : null, at: new Date().toISOString(),
     ...(lines.length === 1 ? lines[0] : { lines: lines.map(l => ({ client: crypto.randomUUID(), ...l })) })
   };
-  if (!confirm(`Save this sale?\n${lines.map(l => `${l.qty} x ${l.itemName}`).join("\n")}\nTotal ${money(amount)}, ${sale.method}${credit ? " (" + name + ")" : ""}`))
-    throw new Error("Check the details, then save again.");
+  if (!await checkSale(lines, sale)) throw new Error("Check the details, then save again.");
   writeQueue([...readQueue(), sale]); // kept on the phone first, so it cannot be lost
   const result = (await sendQueue())[sale.id];
   if (result?.error) {
     writeQueue(readQueue().filter(x => x.id !== sale.id)); // refused while you are here: fix it and save again
     throw new Error(result.error);
   }
-  lastReceipt = result?.saleId ? {
-    id: result.saleId, created_at: sale.at, method: sale.method, customer_phone: sale.phone,
+  const who = el("who").textContent.split(" | ")[0];
+  lastReceipt = {
+    id: result?.saleId || null, created_at: sale.at, method: sale.method, customer_name: sale.name, customer_phone: sale.phone, cashier: who,
     lines: lines.map(l => ({ item_name: l.itemName, qty: l.qty, price: l.price, amount: l.qty * l.price }))
-  } : null;
+  };
   cart = [];
   clearPick();
   el("method").value = "Cash";
@@ -1001,6 +1062,7 @@ onSave("saleForm", async () => {
   el("phoneHint").textContent = "";
   el("customer").value = el("phone").value = "";
   showSaleForm();
+  openReceipt(lastReceipt);
   if (!result) return "Kept on this phone. It will be sent when the internet returns.";
 }, "Sale saved", true);
 
@@ -1033,7 +1095,7 @@ onSave("businessForm", () => {
   const phone = el("businessPhone").value.replace(/\s/g, "");
   if (!/^0\d{9}$/.test(phone)) throw new Error("Phone number must be 10 digits, starting with 0.");
   document.activeElement.blur(); // lets the saved values show
-  return api("rpc/set_business_details", { p_name: el("businessName").value.trim(), p_phone: phone });
+  return api("rpc/set_business_details", { p_name: el("businessName").value.trim(), p_phone: phone, p_address: el("businessAddress").value.trim() });
 }, "Business details saved");
 
 onSave("settingsForm", () => api("rpc/set_show_seller", {
@@ -1245,6 +1307,10 @@ el("phone").addEventListener("input", () => {
 ["period", "month", "recordFrom", "recordTo", "view"].forEach(id => el(id).addEventListener("change", showRecords));
 el("repayPeriod").addEventListener("change", showRepayments);
 el("search").addEventListener("input", showRepayments);
+
+el("viewReceipt").addEventListener("click", () => lastReceipt && openReceipt(lastReceipt));
+el("printReceipt").addEventListener("click", () => window.print());
+el("closeReceipt").addEventListener("click", closeReceipt);
 
 navigator.serviceWorker?.register("sw.js").catch(() => {});
 if (session && !resetToken) {

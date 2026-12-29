@@ -1,6 +1,6 @@
 // OFFLINE: keeps a copy of the app's own files so it can open without internet.
 // Shop data is never stored here.
-const FILES = ["./", "styles.css?v=25", "config.js?v=25", "db.js?v=25", "app.js?v=25", "logo.png?v=25", "icon.png?v=25"];
+const FILES = ["./", "styles.css?v=26", "config.js?v=26", "db.js?v=26", "app.js?v=26", "logo.png?v=26", "icon.png?v=26"];
 
 self.addEventListener("install", event => {
   self.skipWaiting();
