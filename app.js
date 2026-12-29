@@ -44,6 +44,7 @@ async function loadNow() {
   const all = s.map(x => ({ ...x, amount: Number(x.amount), date: x.created_at.slice(0, 10) }));
   sales = all.filter(x => !x.cancelled_at); // cancelled sales never count in totals
   cancelled = all.filter(x => x.cancelled_at);
+  baskets = null;
   payments = p.map(x => ({ ...x, amount: Number(x.amount), date: x.created_at.slice(0, 10) }));
   // the platform owner can read every code; everyone else gets no platform page
   isPlatform = admin;
@@ -81,6 +82,7 @@ const noNetwork = error => error.message.startsWith("No connection");
 const myId = () => JSON.parse(atob(session.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub;
 const readQueue = () => JSON.parse(localStorage.getItem("queue") || "[]");
 const writeQueue = queue => localStorage.setItem("queue", JSON.stringify(queue));
+const myWaiting = () => readQueue().filter(q => !q.error && q.user === myId());
 const linesOf = q => q.lines || [q]; // a waiting sale holds one item, or several
 const waitingQty = id => readQueue().flatMap(linesOf).filter(l => l.item === id).reduce((t, l) => t + l.qty, 0);
 const cartQty = id => cart.filter(l => l.item === id).reduce((t, l) => t + l.qty, 0);
@@ -216,10 +218,21 @@ function whatsApp(link, phone, message) {
 // How messages to customers name the business
 const businessSign = () => el("shopName").textContent + (businessPhone ? `, Tel: ${businessPhone}` : "");
 // the number printed on the receipt: items sold together share the first one, even if one is cancelled
-const receiptNo = s => s.basket_id ? Math.min(...[...sales, ...cancelled].filter(x => x.basket_id === s.basket_id).map(x => x.id)) : s.id;
+let baskets = null; // the lines of each basket, worked out once after every load
+function basketOf(id) {
+  if (!baskets) {
+    baskets = new Map();
+    [...sales, ...cancelled].filter(x => x.basket_id).forEach(x => {
+      if (!baskets.has(x.basket_id)) baskets.set(x.basket_id, []);
+      baskets.get(x.basket_id).push(x);
+    });
+  }
+  return baskets.get(id) || [];
+}
+const receiptNo = s => s.basket_id ? Math.min(...basketOf(s.basket_id).map(x => x.id)) : s.id;
 const countSales = list => new Set(list.map(s => s.basket_id || s.id)).size;
 // a sale just saved carries its own lines; an older one is looked up
-const receiptLines = s => s.lines || (s.basket_id ? sales.filter(x => x.basket_id === s.basket_id) : [s]);
+const receiptLines = s => s.lines || (s.basket_id ? basketOf(s.basket_id).filter(x => !x.cancelled_at) : [s]);
 const receiptTotal = s => receiptLines(s).reduce((t, l) => t + l.amount, 0);
 
 function receipt(link, s) {
@@ -253,7 +266,7 @@ function openReceipt(s) {
   if (credit && s.id) {
     const account = accounts().find(a => a.phone === s.customer_phone);
     const listed = [...sales, ...cancelled].some(x => x.id === s.id);
-    debt = (account?.left || 0) + (listed ? 0 : total_);
+    debt = Math.max(0, (account?.left || 0) + (listed ? 0 : total_));
   }
   el("rShop").textContent = el("shopName").textContent;
   el("rAddress").textContent = businessAddress;
@@ -638,7 +651,7 @@ function showHome() {
   el("homeCash").textContent = money(cash);
   el("homeMomo").textContent = money(momo);
   el("homeCredit").textContent = money(total(sold, "Credit"));
-  el("homeOwed").textContent = money(accounts().reduce((t, a) => t + a.left, 0));
+  el("homeOwed").textContent = money(accounts().reduce((t, a) => t + Math.max(0, a.left), 0));
   showProfit(sold, "homeProfitCard", "homeProfit", "homeProfitNote");
 }
 
@@ -776,7 +789,7 @@ function showRepayments() {
     const a = all.find(x => x.phone === phone);
     const card = make("details", "", el("customers"));
     const head = make("summary", a.name, card);
-    make("span", a.left > 0 ? `Owes ${money(a.left)}` : "Fully paid", head).className = a.left > 0 ? "status" : "status clear";
+    make("span", a.left > 0 ? `Owes ${money(a.left)}` : a.left < 0 ? `Paid ${money(-a.left)} too much` : "Fully paid", head).className = a.left > 0 ? "status" : "status clear";
     make("p", `${phone} | Total credit ${money(a.credit)} | Total paid ${money(a.paid)}`, card);
     const table = make("table", "", card);
     newest.filter(p => p.customer_phone === phone)
@@ -1248,11 +1261,11 @@ el("logout").addEventListener("click", async () => {
 function refresh() {
   if (!session || el("app").hidden) return;
   // just loaded and nothing waiting to be sent: no need to fetch it all again
-  if (!offline && !readQueue().length && Date.now() - lastLoad < 20000) return;
+  if (!offline && !myWaiting().length && Date.now() - lastLoad < 20000) return;
   syncAndReload().catch(e => noNetwork(e) ? goOffline() : toast(e.message, true));
 }
 // a sale kept on the phone is tried again every minute
-setInterval(() => { if (!document.hidden && readQueue().some(q => !q.error)) refresh(); }, 60000);
+setInterval(() => { if (!document.hidden && session && myWaiting().length) refresh(); }, 60000);
 window.addEventListener("online", refresh);
 el("sendNow").addEventListener("click", () =>
   syncAndReload(true).catch(e => toast(e.message, true)));
@@ -1326,7 +1339,7 @@ async function endOldLogin() {
   if (Date.now() - since < LOGIN_HOURS * 3600000) return;
   // never in the middle of selling, and never when it may be impossible to log in again
   const busy = cart.length || el("itemSearch").value || el("checkSale").open || document.body.classList.contains("showReceipt");
-  if (!navigator.onLine || busy || readQueue().some(q => !q.error)) return;
+  if (!navigator.onLine || busy || myWaiting().length) return;
   endingLogin = true;
   try {
     await api("members?select=user_id&limit=1"); // shows the internet really works
